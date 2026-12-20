@@ -515,6 +515,34 @@ var tomlScenarios = []formatScenario{
 	},
 	{
 		skipDoc:      true,
+		description:  "Parse: dotted keys with a shared prefix in an inline table",
+		input:        `key = { a.b = 1, a.c = 2 }`,
+		expected:     "key:\n  a:\n    b: 1\n    c: 2\n",
+		scenarioType: "decode",
+	},
+	{
+		skipDoc:      true,
+		description:  "Parse: dotted and quoted keys in an array of inline tables",
+		input:        `items = [{ a.b = 1, "a.b" = 9, a.c = 2 }]`,
+		expected:     "items:\n  - a:\n      b: 1\n      c: 2\n    a.b: 9\n",
+		scenarioType: "decode",
+	},
+	{
+		skipDoc:      true,
+		description:  "Parse: literal asterisk in an inline table",
+		input:        `items = [{ foo = 1, "*" = 2 }]`,
+		expected:     "items:\n  - foo: 1\n    '*': 2\n",
+		scenarioType: "decode",
+	},
+	{
+		skipDoc:      true,
+		description:  "Parse: literal asterisk in a dotted inline key under a table header",
+		input:        "[server]\nopts = { a.b = 1, a.\"*\" = 2 }",
+		expected:     "server:\n  opts:\n    a:\n      b: 1\n      '*': 2\n",
+		scenarioType: "decode",
+	},
+	{
+		skipDoc:      true,
 		input:        sampleTable,
 		expected:     sampleTableExpected,
 		scenarioType: "decode",
@@ -523,6 +551,13 @@ var tomlScenarios = []formatScenario{
 		description:  "Parse: Array Table",
 		input:        sampleArrayTable,
 		expected:     sampleArrayTableExpected,
+		scenarioType: "decode",
+	},
+	{
+		skipDoc:      true,
+		description:  "Parse: literal asterisk in an array table path",
+		input:        "[[foo]]\nx = 1\n[[\"*\".items]]\ny = 2",
+		expected:     "foo:\n  - x: 1\n'*':\n  items:\n    - y: 2\n",
 		scenarioType: "decode",
 	},
 	{
@@ -631,6 +666,14 @@ var tomlScenarios = []formatScenario{
 		input:        rtInlineTableAttr,
 		expression:   ".",
 		expected:     rtInlineTableAttr,
+		scenarioType: "roundtrip",
+	},
+	{
+		skipDoc:      true,
+		description:  "Roundtrip: nested dotted keys in an inline table",
+		input:        "key = { a.b.c = 1, a.b.d = 2 }\n",
+		expression:   ".",
+		expected:     "key = { a = { b = { c = 1, d = 2 } } }\n",
 		scenarioType: "roundtrip",
 	},
 	{

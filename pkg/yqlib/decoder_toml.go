@@ -99,7 +99,7 @@ func (dec *tomlDecoder) processKeyValueIntoMap(rootMap *CandidateNode, tomlNode 
 	context := Context{}
 	context = context.SingleChildContext(rootMap)
 
-	return dec.d.DeeplyAssign(context, path, valueNode)
+	return dec.assign(context, path, valueNode, &Operation{OperationType: assignOpType})
 }
 
 func (dec *tomlDecoder) decodeKeyValuesIntoMap(rootMap *CandidateNode, tomlNode *toml.Node) (bool, error) {
@@ -131,8 +131,13 @@ func (dec *tomlDecoder) decodeKeyValuesIntoMap(rootMap *CandidateNode, tomlNode 
 }
 
 func (dec *tomlDecoder) createInlineTableMap(tomlNode *toml.Node) (*CandidateNode, error) {
-	content := make([]*CandidateNode, 0)
 	log.Debug("createInlineTableMap")
+
+	table := &CandidateNode{
+		Kind:       MappingNode,
+		Tag:        "!!map",
+		EncodeHint: EncodeHintInline,
+	}
 
 	iterator := tomlNode.Children()
 	for iterator.Next() {
@@ -141,24 +146,12 @@ func (dec *tomlDecoder) createInlineTableMap(tomlNode *toml.Node) (*CandidateNod
 			return nil, fmt.Errorf("only keyvalue pairs are supported in inlinetables, got %v instead", child.Kind)
 		}
 
-		keyValues := &CandidateNode{
-			Kind: MappingNode,
-			Tag:  "!!map",
-		}
-
-		if err := dec.processKeyValueIntoMap(keyValues, child); err != nil {
+		if err := dec.processKeyValueIntoMap(table, child); err != nil {
 			return nil, err
 		}
-
-		content = append(content, keyValues.Content...)
 	}
 
-	return &CandidateNode{
-		Kind:       MappingNode,
-		Tag:        "!!map",
-		EncodeHint: EncodeHintInline,
-		Content:    content,
-	}, nil
+	return table, nil
 }
 
 func (dec *tomlDecoder) createArray(tomlNode *toml.Node) (*CandidateNode, error) {
@@ -399,7 +392,14 @@ func (dec *tomlDecoder) processTable(currentNode *toml.Node) (bool, error) {
 		dec.attachOrphanedCommentsToNode(tableNodeValue)
 	}
 
-	err = dec.d.DeeplyAssign(c, fullPath, tableNodeValue)
+	// A table header can extend an existing table. Match its keys literally during the merge.
+	err = dec.assign(c, fullPath, tableNodeValue, &Operation{
+		OperationType: multiplyAssignOpType,
+		Preferences: multiplyPreferences{
+			AppendArrays:  true,
+			TraversePrefs: traversePreferences{DontFollowAlias: true, ExactKeyMatch: true},
+		},
+	})
 	if err != nil {
 		return false, err
 	}
@@ -414,13 +414,15 @@ func (dec *tomlDecoder) arrayAppend(context Context, path []interface{}, rhsNode
 		Content: []*CandidateNode{rhsNode},
 	}
 
-	assignmentOp := &Operation{OperationType: addAssignOpType}
+	return dec.assign(context, path, rhsCandidateNode, &Operation{OperationType: addAssignOpType})
+}
 
+func (dec *tomlDecoder) assign(context Context, path []interface{}, rhsCandidateNode *CandidateNode, assignmentOp *Operation) error {
 	rhsOp := &Operation{OperationType: valueOpType, CandidateNode: rhsCandidateNode}
 
 	assignmentOpNode := &ExpressionNode{
 		Operation: assignmentOp,
-		LHS:       createTraversalTree(path, traversePreferences{}, false),
+		LHS:       createTraversalTree(path, traversePreferences{ExactKeyMatch: true}, false),
 		RHS:       &ExpressionNode{Operation: rhsOp},
 	}
 
@@ -532,7 +534,7 @@ func getPathToUse(fullPath []interface{}, dec *tomlDecoder, c Context) ([]interf
 		resultPath = append(resultPath, fullPath[i])
 
 		// Check if the current path segment points to an array
-		readOp := createTraversalTree(resultPath, traversePreferences{DontAutoCreate: true}, false)
+		readOp := createTraversalTree(resultPath, traversePreferences{DontAutoCreate: true, ExactKeyMatch: true}, false)
 		resultContext, err := dec.d.GetMatchingNodes(c, readOp)
 		if err != nil {
 			return nil, err
